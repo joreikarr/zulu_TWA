@@ -295,19 +295,37 @@ function debounce(fn, delay) {
 }
 
 // загрузка покупателей с сервера
+let buyerVersion = 0;
+buyerSearchInput.addEventListener("input", () => {
+  selectedBuyer = null;
+  buyerVersion++;
+  buyers = [];
+  renderBuyerList();
+});
 async function loadBuyers(query="") {
+  const version = ++buyerVersion;
+  const scope = new URLSearchParams(location.hash.slice(1)).get("scope");
   try {
-    const resp = await fetch(`https://zulu.quest/search_buyers?query=${encodeURIComponent(query)}&limit=50`);
-    buyers = await resp.json();
+    if (!scope) throw new Error();
+    const resp = await fetch("https://zulu.quest/search_buyers?limit=50&query=" + encodeURIComponent(query), {
+      headers: {Authorization: "Bearer " + scope}, cache: "no-store"
+    });
+    if (!resp.ok) throw new Error();
+    const rows = await resp.json();
+    if (version !== buyerVersion) return;
+    buyers = rows;
     renderBuyerList(query);
-  } catch(e){ console.error("Error loading buyers:", e); }
+  } catch {
+    if (version !== buyerVersion) return;
+    buyers = [];
+    buyerListEl.textContent = "Пошук недоступний. Відкрийте форму заново через меню бота.";
+  }
 }
 
-// отрисовка списка покупателей
 function renderBuyerList(filter="") {
   buyerListEl.innerHTML = "";
   buyers
-    .filter(b => b.full_name.toLowerCase().includes(filter.toLowerCase()))
+    .filter(b => b.full_name.toLowerCase().includes(filter.trim().toLowerCase()))
     .forEach(b => {
       let li = document.createElement("li");
       li.classList.add("multiselect__item");
@@ -319,7 +337,7 @@ function renderBuyerList(filter="") {
       input.value = b.id;
       let p = document.createElement("p");
       p.classList.add("multiselect__text");
-      p.textContent = b.full_name;
+      p.textContent = b.full_name + " · ID " + b.id;
 
       input.addEventListener("change", () => {
         selectedBuyer = b;
@@ -371,7 +389,16 @@ let skipCrm = document.getElementById("skip_crm").checked ? 1 : 0;
 
 
     // Выбираем заказчика: существующий или новый
-    let buyerId = selectedBuyer ? selectedBuyer.id : null;
+    if (selectedBuyer && selectedBuyer.full_name !== buyerSearchInput.value) selectedBuyer = null;
+    if (!skipCrm && sourceId === "16" && !selectedBuyer?.proof) {
+        alert("Для повторного звернення виберіть наявного замовника зі списку. Якщо пошук недоступний, відкрийте форму з меню бота повторно.");
+        return;
+    }
+    if (!skipCrm && selectedBuyer && !selectedBuyer.proof) {
+        alert("Оновіть форму через меню бота та виберіть замовника ще раз.");
+        return;
+    }
+    let buyerId = selectedBuyer && !skipCrm ? selectedBuyer.id + "~" + selectedBuyer.proof : null;
     let buyerName = selectedBuyer ? selectedBuyer.full_name : (buyerInput !== "" ? buyerInput : null);
 
     let buyerFilled = buyerName !== null;
